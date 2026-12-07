@@ -62,6 +62,9 @@ async function saveSettings(userId, patch) {
   next.plannerTemperature = clampNum(next.plannerTemperature, 0, 2, DEFAULTS.plannerTemperature)
   if (!String(next.plannerPrompt || '').trim()) next.plannerPrompt = DEFAULT_PLANNER_PROMPT
   if (!String(next.writerNote || '').trim()) next.writerNote = DEFAULT_WRITER_NOTE
+  // Drop every cached copy so the interceptor (whose context may carry a
+  // different or missing userId) re-reads the saved file next time.
+  settingsCache.clear()
   settingsCache.set(userId || '_', next)
   try {
     await spindle.userStorage.setJson(SETTINGS_FILE, next, { indent: 2, userId })
@@ -169,6 +172,11 @@ function injectPlan(messages, planMessage, injectAs) {
   return { messages: out, index: at }
 }
 
+function activity(userId, text) {
+  spindle.log.info(`[Brain & Pen] ${text}`)
+  try { spindle.sendToFrontend({ type: 'bp_activity', text, at: Date.now() }, userId) } catch { /* no frontend */ }
+}
+
 function report(userId, run) {
   lastRuns.set(userId || '_', run)
   try { spindle.sendToFrontend({ type: 'bp_last', last: run }, userId) } catch { /* no frontend open */ }
@@ -179,13 +187,15 @@ spindle.registerInterceptor(async (messages, context) => {
   const userId = ctx.userId
   const settings = await getSettings(userId)
 
-  if (!settings.enabled || !settings.plannerConnectionId) return messages
   if (ctx.dryRun) return messages
   const type = ctx.generationType || 'normal'
   if (type === 'quiet') return messages
-  if (type === 'continue' && settings.skipContinue) return messages
-  if (type === 'impersonate' && settings.skipImpersonate) return messages
-  if (ctx.connectionId && ctx.connectionId === settings.plannerConnectionId) return messages
+  if (!settings.enabled) { activity(userId, 'Skipped: Brain & Pen is switched off.'); return messages }
+  if (!settings.plannerConnectionId) { activity(userId, 'Skipped: no planner connection picked.'); return messages }
+  if (type === 'continue' && settings.skipContinue) { activity(userId, 'Skipped: Continue (turn off "Skip on Continue" to plan these).'); return messages }
+  if (type === 'impersonate' && settings.skipImpersonate) { activity(userId, 'Skipped: Impersonate.'); return messages }
+  if (ctx.connectionId && ctx.connectionId === settings.plannerConnectionId) { activity(userId, 'Skipped: your active connection IS the planner. Switch your chat to Gemini.'); return messages }
+  activity(userId, `Planning (${type})…`)
 
   const started = Date.now()
   const planner = await getConnection(settings.plannerConnectionId, userId)
@@ -216,6 +226,7 @@ spindle.registerInterceptor(async (messages, context) => {
     const aborted = err && (err.name === 'AbortError' || /abort/i.test(String(err.message)))
     if (!aborted) {
       spindle.log.warn(`Planner failed, writing without a plan: ${err && err.message}`)
+      activity(userId, `Planner failed: ${(err && err.message) || err}`)
       report(userId, { ...base, ms: Date.now() - started, error: String((err && err.message) || err) })
     }
     return messages
@@ -231,6 +242,7 @@ spindle.registerInterceptor(async (messages, context) => {
   const injected = injectPlan(messages, planMessage, mode)
   const params = writerParameters(settings.writerThinking, writer && writer.provider)
 
+  activity(userId, `Planned in ${((Date.now() - started) / 1000).toFixed(1)}s, handed to the writer.`)
   report(userId, {
     ...base,
     ms: Date.now() - started,

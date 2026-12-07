@@ -138,6 +138,7 @@ export function setup(ctx) {
         </div>
         <div class="bp-flow" data-flow></div>
         <div class="bp-status" data-status></div>
+        <div class="bp-meta" data-activity><span>Last message: nothing yet — send one with this tab open.</span></div>
       </div>
 
       <div class="bp-card">
@@ -220,6 +221,9 @@ export function setup(ctx) {
       setTimeout(() => setStatus(''), 1500)
     } else if (msg.type === 'bp_last') {
       if (state) { state.last = msg.last; renderLast() }
+    } else if (msg.type === 'bp_activity') {
+      const el = root.querySelector('[data-activity]')
+      if (el) el.innerHTML = `<span>${esc(new Date(msg.at).toLocaleTimeString())}</span><span>${esc(msg.text)}</span>`
     } else if (msg.type === 'bp_error') {
       setStatus(msg.error, true)
     }
