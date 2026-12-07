@@ -217,9 +217,14 @@ spindle.registerInterceptor(async (messages, context) => {
   let usage = null
   try {
     if (ctx.signal && ctx.signal.aborted) return messages
+    // generate.raw takes the provider and key from connection_id but the model
+    // only from `model`, so pass the planner connection's model explicitly.
+    if (!planner) throw new Error('Could not load the planner connection. Pick it again in the Brain & Pen tab.')
+    if (!planner.model) throw new Error(`The planner connection "${planner.name}" has no model set.`)
     const result = await spindle.generate.raw({
       messages: buildPlannerMessages(messages, settings),
       connection_id: settings.plannerConnectionId,
+      model: planner.model,
       parameters: { max_tokens: settings.plannerMaxTokens, temperature: settings.plannerTemperature },
       reasoning: plannerReasoning(settings.plannerThinking),
       signal: ctx.signal,
