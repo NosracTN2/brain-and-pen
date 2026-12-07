@@ -1,0 +1,14 @@
+{
+  "version": "1.0.0",
+  "name": "Brain & Pen",
+  "identifier": "brain_and_pen",
+  "author": "Carson",
+  "github": "https://github.com/your-username/brain-and-pen",
+  "homepage": "https://github.com/your-username/brain-and-pen",
+  "description": "Splits the thinker from the writer: a cheap planner model (e.g. DeepSeek) reads the exact preset-built prompt and writes a short reply plan, then your main model (e.g. Gemini) writes the response with its own thinking turned down.",
+  "permissions": ["interceptor", "generation", "generation_parameters"],
+  "entry_backend": "dist/backend.js",
+  "entry_frontend": "dist/frontend.js",
+  "interceptorTimeoutMs": 120000,
+  "minimum_lumiverse_version": "1.2.0"
+}
