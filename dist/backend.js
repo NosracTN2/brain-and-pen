@@ -187,25 +187,30 @@ spindle.registerInterceptor(async (messages, context) => {
   const userId = ctx.userId
   const settings = await getSettings(userId)
 
-  if (ctx.dryRun) return messages
+  if (ctx.isDryRun || ctx.dryRun) return messages
+  // The active (writer) connection comes from the main dispatch descriptor.
+  const dispatch = (ctx.mainDispatch && ctx.mainDispatch.descriptor) || null
+  const writerId = ctx.connectionId || (dispatch && dispatch.connectionId) || ''
   const type = ctx.generationType || 'normal'
   if (type === 'quiet') return messages
   if (!settings.enabled) { activity(userId, 'Skipped: Brain & Pen is switched off.'); return messages }
   if (!settings.plannerConnectionId) { activity(userId, 'Skipped: no planner connection picked.'); return messages }
   if (type === 'continue' && settings.skipContinue) { activity(userId, 'Skipped: Continue (turn off "Skip on Continue" to plan these).'); return messages }
   if (type === 'impersonate' && settings.skipImpersonate) { activity(userId, 'Skipped: Impersonate.'); return messages }
-  if (ctx.connectionId && ctx.connectionId === settings.plannerConnectionId) { activity(userId, 'Skipped: your active connection IS the planner. Switch your chat to Gemini.'); return messages }
+  if (writerId && writerId === settings.plannerConnectionId) { activity(userId, 'Skipped: your active connection IS the planner. Switch your chat to Gemini.'); return messages }
   activity(userId, `Planning (${type})…`)
 
   const started = Date.now()
   const planner = await getConnection(settings.plannerConnectionId, userId)
-  const writer = await getConnection(ctx.connectionId, userId)
+  const writer = dispatch && dispatch.provider
+    ? { id: dispatch.connectionId, provider: dispatch.provider, model: dispatch.model, name: dispatch.connectionName }
+    : await getConnection(writerId, userId)
   const base = {
     at: started,
     chatId: ctx.chatId,
     generationType: type,
     planner: planner ? `${planner.name} · ${planner.model}` : settings.plannerConnectionId,
-    writer: writer ? `${writer.name} · ${writer.model}` : (ctx.connectionId || 'active connection'),
+    writer: writer ? `${writer.name} · ${writer.model}` : (writerId || 'active connection'),
   }
 
   let plan = ''
@@ -218,6 +223,7 @@ spindle.registerInterceptor(async (messages, context) => {
       parameters: { max_tokens: settings.plannerMaxTokens, temperature: settings.plannerTemperature },
       reasoning: plannerReasoning(settings.plannerThinking),
       signal: ctx.signal,
+      userId, // required when the extension is installed operator-scoped
     })
     plan = stripThinking(result && result.content)
     usage = (result && result.usage) || null
